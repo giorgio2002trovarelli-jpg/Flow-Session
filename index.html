@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><title>Jam Session Flow</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141416"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Jam Flow">
+<style>
+:root{--bg:#141416;--card:#202024;--tx:#f1f1f3;--mu:#9a9aa3;--ac:#ff7a1a;--bd:#34343a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,sans-serif;max-width:520px;margin:auto;padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(86px + env(safe-area-inset-bottom,0px))}
+h1{font-size:24px;margin:6px 0 2px}h1 span{color:var(--ac)}h2{font-size:17px;margin:16px 0 8px}
+.c{background:var(--card);border-radius:14px;padding:14px;margin:9px 0}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.mu{color:var(--mu);font-size:13px}
+.chip{display:inline-block;background:var(--bg);border:1px solid var(--bd);border-radius:99px;padding:4px 10px;margin:5px 5px 0 0;font-size:13px}
+input,select{width:100%;padding:13px;margin:5px 0;border-radius:12px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:16px}
+button{font:inherit}.b{padding:12px 16px;border:0;border-radius:12px;background:var(--ac);color:#fff;font-weight:600}
+.b.g{background:var(--bg);color:var(--tx);border:1px solid var(--bd)}.b.r{background:#c92a2a}.b.w{width:100%;margin-top:6px}
+.msg{background:#3b2f00;color:#ffe08a;padding:11px;border-radius:12px;font-size:14px;margin:8px 0}
+.n{font-weight:800;color:var(--ac);font-size:22px;min-width:28px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;max-width:520px;margin:auto;background:var(--card);border-top:1px solid var(--bd);padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px))}
+nav button{flex:1;background:none;border:0;color:var(--mu);padding:10px 2px;font-size:13px}nav button.on{color:var(--ac);font-weight:700}
+a{color:var(--ac)}
+</style></head><body>
+<h1>Jam Session <span>Flow</span></h1>
+<div id="m"></div><div id="v"></div><nav id="nav" hidden></nav>
+<script type="module">
+/* ====== DA COMPILARE (vedi GUIDA.md) ====== */
+const CONFIG={apiKey:"AIzaSyBhX8zKcCoSxt75YuyiYyYx0J-DQCak3mI",authDomain:"flow-session-f1542.firebaseapp.com",projectId:"flow-session-f1542",storageBucket:"flow-session-f1542.firebasestorage.app",messagingSenderId:"494388574314",appId:"1:494388574314:web:50a5967a2a9053f360b213"};
+const ADMIN_EMAIL="caffeflorentia@hotmail.it"; // la tua email da gestore (stessa delle regole)
+const MAX=3, LV=["Principiante","Intermedio","Avanzato"], IN=["Chitarra","Basso","Batteria","Voce","Tastiera","Sax","Tromba","Violino","Armonica","Altro"];
+/* ========================================= */
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,sendPasswordResetEmail} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,collection,doc,setDoc,updateDoc,onSnapshot,writeBatch,arrayUnion,arrayRemove,addDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const app=initializeApp(CONFIG),auth=getAuth(app),db=getFirestore(app);
+const $=s=>document.querySelector(s),esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let user=null,prof=null,songs=[],signups=[],users=[],tab="serata",msg="",mode="reg",unsubs=[];
+const isAdmin=()=>user&&user.email&&user.email.toLowerCase()==ADMIN_EMAIL.toLowerCase();
+const err=e=>({"auth/email-already-in-use":"Questa email è già registrata: usa Accedi.","auth/invalid-credential":"Email o password sbagliate.","auth/weak-password":"Password troppo corta (minimo 6 caratteri).","auth/invalid-email":"Email non valida.","permission-denied":"Non hai il permesso per questa azione."}[e.code]||("Errore: "+(e.code||e.message)));
+const guard=async f=>{try{msg="";await f()}catch(e){msg=err(e)}render()};
+
+onAuthStateChanged(auth,u=>{
+ unsubs.forEach(f=>f());unsubs=[];user=u;prof=null;
+ if(u){
+  unsubs.push(onSnapshot(doc(db,"users",u.uid),s=>{prof=s.exists()?s.data():null;render()},()=>{}));
+  unsubs.push(onSnapshot(collection(db,"songs"),s=>{songs=s.docs.map(d=>({id:d.id,...d.data()}));render()},()=>{}));
+  unsubs.push(onSnapshot(collection(db,"signups"),s=>{signups=s.docs.map(d=>({id:d.id,...d.data()}));render()},()=>{}));
+  unsubs.push(onSnapshot(collection(db,"users"),s=>{users=s.docs.map(d=>({id:d.id,...d.data()}));render()},()=>{}));
+ }
+ render();
+});
+
+function render(){
+ $("#m").innerHTML=msg?`<div class="msg">${esc(msg)}</div>`:"";
+ const nav=$("#nav");
+ if(!user){nav.hidden=true;$("#v").innerHTML=authView();return bindAuth()}
+ if(!prof){nav.hidden=true;$("#v").innerHTML='<div class="c mu">Caricamento profilo…</div><button class="b g w" id="out">Esci</button>';$("#out").onclick=()=>signOut(auth);return}
+ const T=[["serata","🎤 Serata"],["canzoni","🎵 Canzoni"],["profilo","👤 Profilo"]];if(isAdmin())T.push(["gestore","⚙️ Gestore"]);
+ nav.hidden=false;nav.innerHTML=T.map(([k,l])=>`<button data-t="${k}" class="${tab==k?"on":""}">${l}</button>`).join("");
+ nav.querySelectorAll("button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;msg="";render()});
+ $("#v").innerHTML=({serata,canzoni,profilo,gestore})[tab]();bind();
+}
+function authView(){return `<div class="c"><b>${mode=="reg"?"Crea il tuo profilo":"Accedi"}</b>
+ <div class="mu">${mode=="reg"?"Serve per iscriverti alle canzoni della jam. Resti collegato su questo telefono.":"Bentornato!"}</div>
+ ${mode=="reg"?`<input id="n" placeholder="Nome (o nome d'arte)" autocomplete="name"><select id="i">${IN.map(i=>`<option>${i}</option>`).join("")}</select><select id="l">${LV.map(i=>`<option>${i}</option>`).join("")}</select>`:""}
+ <input id="e" type="email" placeholder="Email" autocomplete="email"><input id="p" type="password" placeholder="Password (min. 6 caratteri)" autocomplete="${mode=="reg"?"new-password":"current-password"}">
+ <button class="b w" id="go">${mode=="reg"?"Crea profilo":"Accedi"}</button>
+ <button class="b g w" id="sw">${mode=="reg"?"Ho già un profilo: accedi":"Non ho un profilo: creane uno"}</button>
+ ${mode=="log"?'<button class="b g w" id="rs">Password dimenticata</button>':""}</div>`}
+function bindAuth(){
+ const v=id=>$(id).value.trim();
+ $("#sw").onclick=()=>{mode=mode=="reg"?"log":"reg";msg="";render()};
+ const rs=$("#rs");if(rs)rs.onclick=()=>guard(async()=>{if(!v("#e"))throw{code:"auth/invalid-email"};await sendPasswordResetEmail(auth,v("#e"));msg="Ti ho mandato una email per reimpostare la password."});
+ $("#go").onclick=()=>guard(async()=>{
+  if(mode=="log"){await signInWithEmailAndPassword(auth,v("#e"),$("#p").value);return}
+  if(!v("#n"))throw{message:"Inserisci il nome"};
+  const c=await createUserWithEmailAndPassword(auth,v("#e"),$("#p").value);
+  await setDoc(doc(db,"users",c.user.uid),{name:v("#n"),instrument:$("#i").value,level:$("#l").value,slots:[]});
+ });
+}
+const who=s=>`<span class="chip">${esc(s.name)} · ${esc(s.instrument)} · ${esc(s.level)}</span>`;
+const sOf=id=>signups.filter(s=>s.songId==id);
+const key=x=>x.order??Math.min(...sOf(x.id).map(s=>s.ts));
+function serata(){
+ const L=songs.filter(x=>x.approved&&sOf(x.id).length).sort((a,b)=>key(a)-key(b));
+ if(!L.length)return '<div class="c mu">Ancora nessun brano in scaletta. Vai su Canzoni e iscriviti!</div>';
+ return '<h2>Scaletta della serata</h2>'+L.map((x,i)=>`<div class="c"><div class="row"><div class="row"><span class="n">${i+1}</span><div><b>${esc(x.title)}</b><div class="mu">${esc(x.artist)}</div></div></div>${isAdmin()?`<div><button class="b g" data-up="${x.id}">▲</button> <button class="b g" data-dn="${x.id}">▼</button></div>`:""}</div>${sOf(x.id).map(who).join("")}</div>`).join("");
+}
+function canzoni(){
+ const used=prof.slots.length;
+ let h=`<div class="c"><b>Proponi una canzone</b><input id="t" placeholder="Titolo"><input id="a" placeholder="Artista"><button class="b w" id="add">Proponi</button><div class="mu">${isAdmin()?"Come gestore, la tua viene approvata subito.":"Compare dopo l'approvazione del gestore."}</div></div><div class="mu">Le tue canzoni: ${used}/${MAX}</div>`;
+ h+=songs.filter(x=>x.approved).sort((a,b)=>a.title.localeCompare(b.title)).map(x=>{const ss=sOf(x.id),m=ss.find(s=>s.uid==user.uid);return `<div class="c"><div class="row"><div><b>${esc(x.title)}</b><div class="mu">${esc(x.artist)}</div></div>${m?`<button class="b g" data-out="${x.id}">Annulla</button>`:`<button class="b" data-in="${x.id}">Iscrivimi</button>`}</div>${ss.length?ss.map(who).join(""):'<div class="mu">Nessuno ancora</div>'}</div>`}).join("")||'<div class="c mu">Elenco vuoto: proponi la prima!</div>';
+ const w=songs.filter(x=>!x.approved&&x.by==user.uid);
+ return h+(w.length?'<h2>In attesa di approvazione</h2>'+w.map(x=>`<div class="c">${esc(x.title)} <span class="mu">· ${esc(x.artist)}</span></div>`).join(""):"");
+}
+function profilo(){return `<div class="c"><b>${esc(prof.name)}</b><div class="mu">${esc(user.email)}</div>
+ <input id="pn" value="${esc(prof.name)}"><select id="pi">${IN.map(i=>`<option ${prof.instrument==i?"selected":""}>${i}</option>`).join("")}</select><select id="pl">${LV.map(i=>`<option ${prof.level==i?"selected":""}>${i}</option>`).join("")}</select>
+ <button class="b w" id="ps">Salva</button><button class="b g w" id="out">Esci</button></div>`}
+function gestore(){
+ const P=songs.filter(x=>!x.approved);
+ return '<h2>Canzoni da approvare</h2>'+(P.map(x=>`<div class="c row"><div>${esc(x.title)}<div class="mu">${esc(x.artist)}</div></div><div><button class="b" data-ok="${x.id}">OK</button> <button class="b r" data-no="${x.id}">✕</button></div></div>`).join("")||'<div class="c mu">Nessuna.</div>')
+ +'<h2>Iscrizioni</h2>'+(signups.map(s=>{const x=songs.find(y=>y.id==s.songId);return `<div class="c row"><div>${esc(s.name)} · ${esc(s.instrument)}<div class="mu">${esc(x?x.title:"?")}</div></div><button class="b r" data-kick="${s.id}">Togli</button></div>`}).join("")||'<div class="c mu">Nessuna.</div>')
+ +'<h2>Nuova serata</h2><button class="b r w" id="reset">Azzera tutte le iscrizioni</button>';
+}
+function bind(){
+ const g=(s,f)=>document.querySelectorAll(s).forEach(f),v=id=>$(id).value.trim();
+ const out=$("#out");if(out)out.onclick=()=>signOut(auth);
+ const add=$("#add");if(add)add.onclick=()=>guard(async()=>{if(!v("#t"))return;await addDoc(collection(db,"songs"),{title:v("#t"),artist:v("#a"),approved:isAdmin(),by:user.uid})});
+ const ps=$("#ps");if(ps)ps.onclick=()=>guard(async()=>{await updateDoc(doc(db,"users",user.uid),{name:v("#pn"),instrument:$("#pi").value,level:$("#pl").value});msg="Profilo salvato."});
+ g("[data-in]",b=>b.onclick=()=>guard(async()=>{
+  if(prof.slots.length>=MAX)throw{message:`Hai già ${MAX} canzoni: è il massimo per serata.`};
+  const id=b.dataset.in,w=writeBatch(db);
+  w.update(doc(db,"users",user.uid),{slots:arrayUnion(id)});
+  w.set(doc(db,"signups",user.uid+"_"+id),{songId:id,uid:user.uid,name:prof.name,instrument:prof.instrument,level:prof.level,ts:Date.now()});
+  await w.commit()}));
+ g("[data-out]",b=>b.onclick=()=>guard(async()=>{const id=b.dataset.out,w=writeBatch(db);w.update(doc(db,"users",user.uid),{slots:arrayRemove(id)});w.delete(doc(db,"signups",user.uid+"_"+id));await w.commit()}));
+ g("[data-ok]",b=>b.onclick=()=>guard(()=>updateDoc(doc(db,"songs",b.dataset.ok),{approved:true})));
+ g("[data-no]",b=>b.onclick=()=>guard(()=>writeBatch(db).delete(doc(db,"songs",b.dataset.no)).commit()));
+ g("[data-kick]",b=>b.onclick=()=>guard(async()=>{const s=signups.find(x=>x.id==b.dataset.kick),w=writeBatch(db);w.delete(doc(db,"signups",s.id));w.update(doc(db,"users",s.uid),{slots:arrayRemove(s.songId)});await w.commit()}));
+ const mv=(id,d)=>guard(async()=>{const L=songs.filter(x=>x.approved&&sOf(x.id).length).sort((a,b)=>key(a)-key(b)),i=L.findIndex(x=>x.id==id),j=i+d;if(j<0||j>=L.length)return;const a=L[i],b=L[j],w=writeBatch(db);w.update(doc(db,"songs",a.id),{order:key(b)});w.update(doc(db,"songs",b.id),{order:key(a)});await w.commit()});
+ g("[data-up]",b=>b.onclick=()=>mv(b.dataset.up,-1));g("[data-dn]",b=>b.onclick=()=>mv(b.dataset.dn,1));
+ const r=$("#reset");if(r)r.onclick=()=>{if(!confirm("Azzerare tutte le iscrizioni della serata?"))return;guard(async()=>{const w=writeBatch(db);signups.forEach(s=>w.delete(doc(db,"signups",s.id)));users.forEach(u=>w.update(doc(db,"users",u.id),{slots:[]}));songs.filter(x=>x.order!=null).forEach(x=>w.update(doc(db,"songs",x.id),{order:null}));await w.commit()})};
+}
+</script></body></html>
